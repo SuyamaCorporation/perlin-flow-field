@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perlin ノイズ流線フィールド</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #050510; color: #e5e7eb; }
+  canvas { background: #000; display: block; width: 100%; height: auto; }
+  input[type="range"] { accent-color: #f472b6; }
+  .slot-btn:focus { outline: 2px solid #f472b6; outline-offset: 2px; }
+</style>
+</head>
+<body class="min-h-screen p-4">
+<main class="max-w-6xl mx-auto">
+  <header class="mb-3">
+    <h1 class="text-2xl font-bold text-pink-300">Perlin ノイズ流線フィールド</h1>
+    <p class="text-sm text-gray-400">疑似 Perlin 場で粒子を流して軌跡を描画</p>
+  </header>
+
+  <div class="grid md:grid-cols-[1fr_320px] gap-4">
+    <section aria-label="描画キャンバス" class="bg-gray-900 rounded-lg p-3 flex flex-col items-center">
+      <canvas id="cv" width="800" height="600" class="max-w-full" aria-label="Perlin流線描画"></canvas>
+      <div class="flex gap-2 mt-3 flex-wrap justify-center">
+        <button id="pauseBtn" class="px-4 py-2 bg-pink-600 hover:bg-pink-500 rounded font-semibold">⏸ 一時停止</button>
+        <button id="resetBtn" class="px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded">↻ リセット</button>
+        <button id="pngBtn" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 rounded">⬇ PNG</button>
+        <button id="reseedBtn" class="px-4 py-2 bg-purple-700 hover:bg-purple-600 rounded">🎲 シード再生成</button>
+      </div>
+      <p id="status" class="text-xs text-gray-500 mt-2" role="status" aria-live="polite">準備完了</p>
+    </section>
+
+    <aside aria-label="コントロール" class="bg-gray-900 rounded-lg p-4 space-y-3 text-sm">
+      <div>
+        <label for="countSlider" class="font-semibold text-pink-300 flex justify-between">
+          <span>粒子数</span><span id="countVal" class="font-mono text-amber-300">1500</span>
+        </label>
+        <input id="countSlider" type="range" min="500" max="3000" step="100" value="1500" class="w-full">
+      </div>
+      <div>
+        <label for="scaleSlider" class="font-semibold text-pink-300 flex justify-between">
+          <span>ノイズ周波数</span><span id="scaleVal" class="font-mono text-amber-300">0.0030</span>
+        </label>
+        <input id="scaleSlider" type="range" min="0.0005" max="0.012" step="0.0001" value="0.003" class="w-full">
+      </div>
+      <div>
+        <label for="speedSlider" class="font-semibold text-pink-300 flex justify-between">
+          <span>速度</span><span id="speedVal" class="font-mono text-amber-300">1.20</span>
+        </label>
+        <input id="speedSlider" type="range" min="0.2" max="4" step="0.05" value="1.2" class="w-full">
+      </div>
+      <div>
+        <label for="hueSlider" class="font-semibold text-pink-300 flex justify-between">
+          <span>色相 (HSL H)</span><span id="hueVal" class="font-mono text-amber-300">320</span>
+        </label>
+        <input id="hueSlider" type="range" min="0" max="360" step="1" value="320" class="w-full">
+      </div>
+      <div>
+        <label for="hueRange" class="font-semibold text-pink-300 flex justify-between">
+          <span>色相幅</span><span id="hueRangeVal" class="font-mono text-amber-300">40</span>
+        </label>
+        <input id="hueRange" type="range" min="0" max="180" step="1" value="40" class="w-full">
+      </div>
+      <div>
+        <label for="alphaSlider" class="font-semibold text-pink-300 flex justify-between">
+          <span>軌跡濃度</span><span id="alphaVal" class="font-mono text-amber-300">0.08</span>
+        </label>
+        <input id="alphaSlider" type="range" min="0.01" max="0.4" step="0.01" value="0.08" class="w-full">
+      </div>
+      <div>
+        <label for="blend" class="font-semibold text-pink-300 block mb-1">ブレンドモード</label>
+        <select id="blend" class="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1">
+          <option value="source-over">normal</option>
+          <option value="screen">screen</option>
+          <option value="multiply">multiply</option>
+          <option value="lighter">lighter</option>
+        </select>
+      </div>
+
+      <div class="border-t border-gray-800 pt-3">
+        <h2 class="font-semibold text-pink-300 mb-2">プリセット保存（直近3）</h2>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-slot="0" class="slot-btn save-btn px-2 py-1 bg-gray-800 hover:bg-pink-700 rounded text-xs">保存#1</button>
+          <button data-slot="1" class="slot-btn save-btn px-2 py-1 bg-gray-800 hover:bg-pink-700 rounded text-xs">保存#2</button>
+          <button data-slot="2" class="slot-btn save-btn px-2 py-1 bg-gray-800 hover:bg-pink-700 rounded text-xs">保存#3</button>
+          <button data-slot="0" class="slot-btn load-btn px-2 py-1 bg-gray-700 hover:bg-pink-600 rounded text-xs">呼出#1</button>
+          <button data-slot="1" class="slot-btn load-btn px-2 py-1 bg-gray-700 hover:bg-pink-600 rounded text-xs">呼出#2</button>
+          <button data-slot="2" class="slot-btn load-btn px-2 py-1 bg-gray-700 hover:bg-pink-600 rounded text-xs">呼出#3</button>
+        </div>
+        <p id="slotInfo" class="text-[10px] text-gray-500 mt-2">localStorage に直近 3 設定保存</p>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script>
+'use strict';
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
+// --- Perlin-ish noise (gradient noise) ---
+// Simple value+gradient noise based on permutation table seeded.
+let perm = new Uint8Array(512);
+function seedPerm(seed) {
+  const arr = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) arr[i] = i;
+  // xorshift32
+  let s = seed | 0 || 1;
+  for (let i = 255; i > 0; i--) {
+    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    const j = (s >>> 0) % (i + 1);
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  for (let i = 0; i < 512; i++) perm[i] = arr[i & 255];
+}
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function grad(hash, x, y) {
+  // 8 directions
+  const h = hash & 7;
+  const u = h < 4 ? x : y;
+  const v = h < 4 ? y : x;
+  return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+}
+function noise2(x, y) {
+  const xi = Math.floor(x) & 255, yi = Math.floor(y) & 255;
+  const xf = x - Math.floor(x), yf = y - Math.floor(y);
+  const u = fade(xf), v = fade(yf);
+  const aa = perm[perm[xi] + yi];
+  const ab = perm[perm[xi] + yi + 1];
+  const ba = perm[perm[xi + 1] + yi];
+  const bb = perm[perm[xi + 1] + yi + 1];
+  const x1 = lerp(grad(aa, xf, yf), grad(ba, xf - 1, yf), u);
+  const x2 = lerp(grad(ab, xf, yf - 1), grad(bb, xf - 1, yf - 1), u);
+  return lerp(x1, x2, v); // ~ [-1, 1]
+}
+
+// --- State ---
+let particles = [];
+let cfg = {
+  count: 1500, scale: 0.003, speed: 1.2,
+  hue: 320, hueRange: 40, alpha: 0.08,
+  blend: 'source-over', seed: 12345
+};
+let paused = false;
+const STORAGE_KEY = 'perlin_flow_slots_v1';
+
+function spawnParticles(n) {
+  particles = new Array(n);
+  for (let i = 0; i < n; i++) {
+    particles[i] = {
+      x: Math.random() * W, y: Math.random() * H,
+      h: cfg.hue + (Math.random() - 0.5) * cfg.hueRange,
+      life: Math.random() * 200 + 100,
+    };
+  }
+}
+
+function clearCanvas() {
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+}
+
+function tick() {
+  if (!paused) {
+    // soft fade
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = 'rgba(0,0,0,0.015)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = cfg.blend;
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const n = noise2(p.x * cfg.scale, p.y * cfg.scale);
+      const angle = n * Math.PI * 2;
+      const vx = Math.cos(angle) * cfg.speed;
+      const vy = Math.sin(angle) * cfg.speed;
+      const nx = p.x + vx, ny = p.y + vy;
+      ctx.strokeStyle = `hsla(${p.h}, 80%, 60%, ${cfg.alpha})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+      p.x = nx; p.y = ny;
+      p.life--;
+      if (p.life <= 0 || nx < 0 || nx >= W || ny < 0 || ny >= H) {
+        p.x = Math.random() * W; p.y = Math.random() * H;
+        p.h = cfg.hue + (Math.random() - 0.5) * cfg.hueRange;
+        p.life = Math.random() * 200 + 100;
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function setStatus(s) { document.getElementById('status').textContent = s; }
+
+// --- UI bindings ---
+function bindSlider(id, valId, key, parse) {
+  const s = document.getElementById(id);
+  const v = document.getElementById(valId);
+  s.addEventListener('input', () => {
+    cfg[key] = parse(s.value);
+    v.textContent = (typeof cfg[key] === 'number' && cfg[key] < 1) ? cfg[key].toFixed(4) : (typeof cfg[key] === 'number' ? cfg[key].toFixed(2).replace(/\.00$/,'') : cfg[key]);
+    if (key === 'count') {
+      v.textContent = cfg.count;
+      spawnParticles(cfg.count);
+    }
+    if (key === 'hue') v.textContent = cfg.hue;
+    if (key === 'hueRange') v.textContent = cfg.hueRange;
+    if (key === 'scale') v.textContent = cfg.scale.toFixed(4);
+    if (key === 'alpha') v.textContent = cfg.alpha.toFixed(2);
+    if (key === 'speed') v.textContent = cfg.speed.toFixed(2);
+  });
+}
+bindSlider('countSlider', 'countVal', 'count', v => parseInt(v, 10));
+bindSlider('scaleSlider', 'scaleVal', 'scale', parseFloat);
+bindSlider('speedSlider', 'speedVal', 'speed', parseFloat);
+bindSlider('hueSlider', 'hueVal', 'hue', parseFloat);
+bindSlider('hueRange', 'hueRangeVal', 'hueRange', parseFloat);
+bindSlider('alphaSlider', 'alphaVal', 'alpha', parseFloat);
+document.getElementById('blend').addEventListener('change', e => cfg.blend = e.target.value);
+
+document.getElementById('pauseBtn').addEventListener('click', e => {
+  paused = !paused;
+  e.target.textContent = paused ? '▶ 再開' : '⏸ 一時停止';
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  clearCanvas();
+  spawnParticles(cfg.count);
+  setStatus('リセット完了');
+});
+document.getElementById('pngBtn').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.download = `perlin-flow_h${cfg.hue}_s${cfg.scale.toFixed(4)}.png`;
+  a.href = cv.toDataURL('image/png');
+  a.click();
+  setStatus('PNG書出完了');
+});
+document.getElementById('reseedBtn').addEventListener('click', () => {
+  cfg.seed = (Math.random() * 1e9) | 0;
+  seedPerm(cfg.seed);
+  clearCanvas();
+  spawnParticles(cfg.count);
+  setStatus(`新シード ${cfg.seed}`);
+});
+
+// Slots
+function loadSlots() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch (e) { return []; }
+}
+function saveSlots(arr) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr.slice(0, 3))); } catch (e) {} }
+document.querySelectorAll('.save-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const idx = parseInt(btn.dataset.slot, 10);
+    const slots = loadSlots();
+    slots[idx] = { ...cfg };
+    saveSlots(slots);
+    setStatus(`スロット ${idx+1} に保存`);
+  });
+});
+document.querySelectorAll('.load-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const idx = parseInt(btn.dataset.slot, 10);
+    const slots = loadSlots();
+    if (!slots[idx]) { setStatus(`スロット ${idx+1} は空`); return; }
+    cfg = { ...cfg, ...slots[idx] };
+    seedPerm(cfg.seed);
+    document.getElementById('countSlider').value = cfg.count;
+    document.getElementById('scaleSlider').value = cfg.scale;
+    document.getElementById('speedSlider').value = cfg.speed;
+    document.getElementById('hueSlider').value = cfg.hue;
+    document.getElementById('hueRange').value = cfg.hueRange;
+    document.getElementById('alphaSlider').value = cfg.alpha;
+    document.getElementById('blend').value = cfg.blend;
+    document.getElementById('countVal').textContent = cfg.count;
+    document.getElementById('scaleVal').textContent = cfg.scale.toFixed(4);
+    document.getElementById('speedVal').textContent = cfg.speed.toFixed(2);
+    document.getElementById('hueVal').textContent = cfg.hue;
+    document.getElementById('hueRangeVal').textContent = cfg.hueRange;
+    document.getElementById('alphaVal').textContent = cfg.alpha.toFixed(2);
+    clearCanvas();
+    spawnParticles(cfg.count);
+    setStatus(`スロット ${idx+1} 呼出`);
+  });
+});
+
+// Keyboard
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.code === 'Space') { e.preventDefault(); document.getElementById('pauseBtn').click(); }
+  else if (e.key === 'r' || e.key === 'R') document.getElementById('resetBtn').click();
+  else if (e.key === 's' || e.key === 'S') document.getElementById('reseedBtn').click();
+});
+
+// Init
+seedPerm(cfg.seed);
+clearCanvas();
+spawnParticles(cfg.count);
+tick();
+</script>
+</body>
+</html>
